@@ -1,0 +1,3 @@
+{"ts":"2025-01-01T00:00:00Z","event":"tool_complete","session":"obs-1","tool":"Read","input_summary":"{\"file_path\":\"src/app.js\"}"}
+{"ts":"2025-01-01T00:00:01Z","event":"tool_complete","session":"obs-1","tool":"Edit","input_summary":"src/app.js"}
+{"ts":"2025-01-01T00:00:02Z","event":"tool_complete","session":"obs-1","tool":"Bash","input_summary":"npm test"}

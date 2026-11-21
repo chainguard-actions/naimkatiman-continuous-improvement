@@ -1,0 +1,5 @@
+{"type":"user","sessionId":"cc-1","message":{"content":"Fix the bug"}}
+{"type":"assistant","sessionId":"cc-1","message":{"content":[{"type":"tool_use","id":"tu1","name":"Read","input":{"file_path":"src/app.js"}}]}}
+{"type":"assistant","sessionId":"cc-1","message":{"content":[{"type":"tool_use","id":"tu2","name":"Edit","input":{"file_path":"src/app.js"}}]}}
+{"type":"assistant","sessionId":"cc-1","message":{"content":[{"type":"tool_use","id":"tu3","name":"Bash","input":{"command":"npm test"}}]}}
+not valid json
