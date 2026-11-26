@@ -1,0 +1,23 @@
+name: Test strict mode passes on clean transcript
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - id: action
+        uses: .
+        with:
+          transcript-path: tests/fixtures/clean.jsonl
+          strict: 'true'
+      - name: Assert success outputs
+        env:
+          VIOLATIONS: ${{ steps.action.outputs.violations }}
+          SCORE: ${{ steps.action.outputs.score }}
+        run: |
+          echo "violations: $VIOLATIONS"
+          echo "score: $SCORE"
+          if [ "$VIOLATIONS" != "0" ]; then echo "FAIL: expected 0 violations"; exit 1; fi
+          if [ "$SCORE" != "100" ]; then echo "FAIL: expected score 100"; exit 1; fi
+          echo "PASS"
