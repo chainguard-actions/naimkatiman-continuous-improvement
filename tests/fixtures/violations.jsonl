@@ -1,2 +1,0 @@
-{"tool":"Write","session_id":"s1","tool_input":{"file_path":"src/a.js"}}
-{"tool":"Edit","session_id":"s1","tool_input":{"file_path":"src/b.js"}}

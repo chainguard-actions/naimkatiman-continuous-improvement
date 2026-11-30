@@ -1,3 +1,0 @@
-{"tool":"Read","session_id":"s1","tool_input":{"file_path":"src/index.js"}}
-{"tool":"Edit","session_id":"s1","tool_input":{"file_path":"src/index.js"}}
-{"tool":"Bash","session_id":"s1","tool_input":{"command":"npm test"}}
