@@ -1,0 +1,170 @@
+// goal-drift-stop.test.mts — spawn integration test for the goal-drift Stop hook.
+//
+// The pure decision logic is covered in goal-drift-gate.test.mts. This exercises
+// the I/O wrapper end-to-end: project-hash resolution, observations read, goal
+// read, mode handling, and the block/warn/off output contract. CLAUDE_PROJECT_DIR
+// is set so the hash is deterministic and git is never consulted.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+import { hashProjectRoot } from "../lib/gateguard-state.mjs";
+const __dirname = fileURLToPath(new URL(".", import.meta.url));
+const HOOK_PATH = join(__dirname, "..", "hooks", "goal-drift-stop.mjs");
+const GOAL_PLAN = [
+    "# Task Plan",
+    "",
+    "## Goal",
+    "Implement OAuth login with JWT session tokens for the auth service.",
+    "",
+    "## Goal Keywords",
+    "oauth, jwt, login, session",
+    "",
+].join("\n");
+const LONG_TEXT = "Work summary. ".repeat(60); // ~840 chars, a substantive wrap-up
+let home = "";
+let project = "";
+let transcriptPath = "";
+function instinctsDirFor(projectRoot) {
+    return join(home, ".claude", "instincts", hashProjectRoot(projectRoot));
+}
+function seedObservations(projectRoot, inputs) {
+    const dir = instinctsDirFor(projectRoot);
+    mkdirSync(dir, { recursive: true });
+    const rows = inputs
+        .map((input) => JSON.stringify({ ts: "2026-06-03T12:00:00Z", tool: "Edit", input_summary: input, output_summary: "" }))
+        .join("\n");
+    writeFileSync(join(dir, "observations.jsonl"), rows + "\n");
+}
+function runHook(mode, extra = {}) {
+    const env = { ...process.env };
+    delete env.CI_PLAN_TRAVEL;
+    delete env.HOME;
+    delete env.USERPROFILE;
+    env.HOME = home;
+    env.USERPROFILE = home;
+    env.CLAUDE_PROJECT_DIR = project;
+    env.CLAUDE_GOAL_DRIFT_GATE = mode;
+    Object.assign(env, extra);
+    const result = spawnSync(process.execPath, [HOOK_PATH], {
+        input: JSON.stringify({ transcript_path: transcriptPath }),
+        env,
+        encoding: "utf8",
+    });
+    return { status: result.status, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
+}
+describe("goal-drift-stop hook", () => {
+    beforeEach(() => {
+        home = mkdtempSync(join(tmpdir(), "ci-gd-home-"));
+        project = mkdtempSync(join(tmpdir(), "ci-gd-proj-"));
+        writeFileSync(join(project, "task_plan.md"), GOAL_PLAN);
+        transcriptPath = join(home, "transcript.jsonl");
+        writeFileSync(transcriptPath, JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: LONG_TEXT }] } }) + "\n");
+    });
+    afterEach(() => {
+        for (const dir of [home, project]) {
+            try {
+                rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+            }
+            catch {
+                // Windows stdio/handle linger
+            }
+        }
+    });
+    it("blocks a drifted wrap-up when mode=block", () => {
+        seedObservations(project, ["src/marketing/banner.ts", "src/dashboard/widget.ts", "docs/roadmap.md"]);
+        const { stdout } = runHook("block");
+        const decision = JSON.parse(stdout.trim());
+        assert.equal(decision.decision, "block");
+        assert.match(decision.reason, /DRIFT/i);
+    });
+    it("warns (never blocks) on drift when mode=warn", () => {
+        seedObservations(project, ["src/marketing/banner.ts", "src/dashboard/widget.ts", "docs/roadmap.md"]);
+        const { status, stdout, stderr } = runHook("warn");
+        assert.equal(status, 0);
+        assert.equal(stdout.trim(), "", "warn mode must not emit a block decision on stdout");
+        assert.match(stderr, /goal-drift/);
+    });
+    it("is a no-op when mode=off", () => {
+        seedObservations(project, ["src/marketing/banner.ts", "src/dashboard/widget.ts", "docs/roadmap.md"]);
+        const { status, stdout, stderr } = runHook("off");
+        assert.equal(status, 0);
+        assert.equal(stdout.trim(), "");
+        assert.equal(stderr.trim(), "");
+    });
+    it("does not block on-goal work even in block mode", () => {
+        seedObservations(project, ["src/auth/oauth-login.ts", "src/auth/session.ts", "src/auth/jwt.ts"]);
+        const { status, stdout } = runHook("block");
+        assert.equal(status, 0);
+        assert.equal(stdout.trim(), "", "on-goal work must not be blocked");
+    });
+    // The plan of a branch lives in .plans/<branch>/ (lib/plan-paths.mjs). The
+    // hook reads .git/HEAD for the branch, so a HEAD file is the whole fixture.
+    describe("a plan that travels with its branch", () => {
+        const OFF_GOAL = ["src/marketing/banner.ts", "src/dashboard/widget.ts", "docs/roadmap.md"];
+        const ON_GOAL = ["src/auth/oauth-login.ts", "src/auth/session.ts", "src/auth/jwt.ts"];
+        const BILLING_PLAN = [
+            "# Task Plan",
+            "",
+            "## Goal",
+            "Move invoice export to the billing queue.",
+            "",
+            "## Goal Keywords",
+            "invoice, billing, queue, export",
+            "",
+        ].join("\n");
+        function onBranch(branch) {
+            mkdirSync(join(project, ".git"), { recursive: true });
+            writeFileSync(join(project, ".git", "HEAD"), `ref: refs/heads/${branch}\n`);
+        }
+        function planIn(folder, plan) {
+            mkdirSync(join(project, ".plans", folder), { recursive: true });
+            writeFileSync(join(project, ".plans", folder, "task_plan.md"), plan);
+        }
+        it("reads the plan in the folder of the current branch", () => {
+            rmSync(join(project, "task_plan.md"));
+            onBranch("feat/oauth-login");
+            planIn("feat-oauth-login", GOAL_PLAN);
+            seedObservations(project, OFF_GOAL);
+            const decision = JSON.parse(runHook("block").stdout.trim());
+            assert.equal(decision.decision, "block");
+            assert.match(decision.reason, /DRIFT/i);
+        });
+        it("reads it before a plan in the root, so a finished plan left in the root is not the goal", () => {
+            // The root plan is about OAuth and the log is all OAuth work: scored
+            // against the root plan this turn is on goal. The branch's plan is about
+            // billing, so the same log has drifted.
+            onBranch("feat/billing-queue");
+            planIn("feat-billing-queue", BILLING_PLAN);
+            seedObservations(project, ON_GOAL);
+            const decision = JSON.parse(runHook("block").stdout.trim());
+            assert.equal(decision.decision, "block");
+        });
+        it("still reads a plan in the root when the branch has no folder", () => {
+            onBranch("feat/oauth-login");
+            seedObservations(project, OFF_GOAL);
+            const decision = JSON.parse(runHook("block").stdout.trim());
+            assert.equal(decision.decision, "block");
+        });
+        it("does not read the folder of another branch", () => {
+            rmSync(join(project, "task_plan.md"));
+            onBranch("feat/oauth-login");
+            planIn("feat-billing-queue", GOAL_PLAN);
+            seedObservations(project, OFF_GOAL);
+            const { status, stdout } = runHook("block");
+            assert.equal(status, 0);
+            assert.equal(stdout.trim(), "", "with no goal for this branch there is nothing to drift from");
+        });
+        it("reads only the root with CI_PLAN_TRAVEL=off", () => {
+            onBranch("feat/billing-queue");
+            planIn("feat-billing-queue", BILLING_PLAN);
+            seedObservations(project, ON_GOAL);
+            const { status, stdout } = runHook("block", { CI_PLAN_TRAVEL: "off" });
+            assert.equal(status, 0);
+            assert.equal(stdout.trim(), "", "the root plan is about OAuth, and the log is OAuth work");
+        });
+    });
+});
