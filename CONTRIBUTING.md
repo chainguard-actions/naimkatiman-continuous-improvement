@@ -1,0 +1,386 @@
+# Contributing to continuous-improvement
+
+How to report a problem, change the code, and add a skill.
+
+One distinction runs through this file. A skill or a slash command is text an agent reads: nothing checks that the agent followed it. Only a hook (a script under `hooks/`, or the logger `bin/observe.mjs`) runs as code, and only a hook can refuse a tool call. Write docs and skill text to match.
+
+## Quick Start
+
+You need Node.js 18, 20 or 22.
+
+```bash
+git clone https://github.com/naimkatiman/continuous-improvement.git
+cd continuous-improvement
+npm ci
+npm test
+```
+
+`npm test` builds first, then runs every test file. You are set up when the summary line reports `fail 0`.
+
+## The shortest path: change one skill
+
+Changing the text of a skill that already exists takes four steps and touches two files.
+
+1. Edit `skills/<name>.md`. The core skill is the root `SKILL.md`.
+2. Run `npm run build`. It copies your edit to `plugins/continuous-improvement/skills/<name>/SKILL.md`, the copy the plugin ships.
+3. Run `npm run verify:all`. Every line must start with `OK`.
+4. Commit the skill and its generated copy, each by path:
+
+```bash
+git add skills/<name>.md plugins/continuous-improvement/skills/<name>/SKILL.md
+git commit -m "docs(skills): <what changed in <name>>"
+```
+
+If you changed the `description:` line in the frontmatter, the build also rewrites the two catalogues made from it, `plugins/continuous-improvement/skills/README.md` and `docs/skill-catalog.html`. Add them to the same commit. `git diff --stat` lists every file the build changed. Run `npm run eval:routing` too: the prompts in `evals/cases/` are ranked against the description, and a reworded description can stop one of them reaching its skill. [evals/README.md](evals/README.md) says what a failure means.
+
+No count changes when you edit a skill, so there is no number to update. Some tests assert on skill text: if you removed or reworded a sentence, run `npm test` as well, and a failure names the file and the string it expected. Adding a skill is the longer path: [Quick path: add a skill](#quick-path-add-a-skill).
+
+## Ways to Contribute
+
+### Report Issues
+- Bug reports with reproduction steps
+- Feature requests with use cases
+- Documentation improvements
+
+### Submit PRs
+1. Fork the repo
+2. Create a feature branch (`git checkout -b feat/my-feature`)
+3. Write tests for new functionality
+4. Run `npm run build` if you edited a source file (`src/`, `skills/`, `commands/`, `SKILL.md`)
+5. Run `npm run verify:all`. Every line must start with `OK`
+6. Run `npm test`. All tests must pass
+7. Commit with conventional format (`feat:`, `fix:`, `docs:`, etc.)
+8. Open a PR against `main`. See [Pull Request Scope](#pull-request-scope) for the one-concern-per-PR rule
+
+Adding a skill has its own shorter path: [Quick path: add a skill](#quick-path-add-a-skill). Editing one skill is shorter still: [The shortest path: change one skill](#the-shortest-path-change-one-skill).
+
+### Pull Request Scope
+
+**One concern per PR.** Every PR should answer one well-defined question: "Why is this change needed?" If the answer has multiple unrelated parts ("add feature X *and* refactor Y *and* regenerate build artifacts *and* update unrelated docs"), split it into separate PRs.
+
+This rule extends the project's broader commit-hygiene principle:
+
+> No bundled concerns: CI, tooling, and infra changes ship alone. Never in the same commit as product features.
+
+Squash-merging is fine as long as each PR is one concern; merge-commit-merging is fine as long as each commit on the branch is one concern. Either way, **the unit of one-concern hygiene is the merge boundary, not just local commits**: clean local history can still produce a bundled merge.
+
+#### PR Author Checklist
+
+Before opening a PR, verify:
+
+- [ ] **One concern.** The PR title fits the form `<type>(<scope>): <single observable outcome>` without "and" or commas. If you need a comma, split the PR.
+- [ ] **Size budget.** ≤15 hand-edited source files OR ≤500 LOC of hand-edited source. Generated artifacts (bundle regen, lockfiles, snapshots) don't count toward the budget but must ride with the source change that produced them: never separately, never alongside unrelated source.
+- [ ] **No drive-bys.** Edits unrelated to the stated concern get their own PR, even if they're small. "While I was here" is not a justification.
+- [ ] **Bundle regen rule.** If a source change requires `npm run build`, the regenerated `bin/*.mjs`, `hooks/*.mjs`, `lib/*.mjs`, `test/*.test.mjs`, `.claude-plugin/` and `plugins/` files ship in the same PR as the source. `npm run verify:generated` rebuilds and fails on any uncommitted diff in those paths. CI runs the same check and adds `docs/skill-catalog.html`.
+- [ ] **Skill mirror rule.** Edit a skill in `skills/<name>.md` (the core skill in the root `SKILL.md`), never in `plugins/`. `npm run build` deletes and rewrites `plugins/continuous-improvement/`, so an edit made there is lost. Commit the source and the regenerated `plugins/continuous-improvement/skills/<name>/SKILL.md` in the same PR. `npm run verify:skill-mirror` fails when the two copies differ.
+- [ ] **Test/docs sync rule.** Tests that assert on prose content (`assert.match` against a `*.md` file like `README.md`, `CHANGELOG.md`, or any skill markdown) must ship in the same PR as the docs change adding the asserted substring. A rewrite of a docs file must keep every substring the tests assert on, or update the tests in the same PR. `npm run verify:docs-substrings` checks the manifest in `src/bin/check-docs-substrings.mts` and names the file and the missing string.
+
+#### When you have multiple concerns
+
+Sequence the PRs:
+
+1. Land each source concern in its own PR. Each gets the bundle regeneration that its source change requires (one PR = source + its own regen output).
+2. If unrelated companion skills, hooks, or commands need to ship, open separate PRs per concern. Stack them on top of each other if there are dependencies; otherwise open them in parallel.
+3. Avoid the "feature-branch dumping ground" pattern: a long-lived branch that accumulates several unrelated changes and merges as one. If a branch is going to land more than one concern, split before merging.
+
+A single PR that touches multiple skills (e.g. `proceed-with-the-recommendation`, `tdd-workflow`, `gateguard`), README mode descriptions, and bundle artifacts is **five concerns**, not one, even if every commit on the branch was clean locally. Five concerns get five PRs.
+
+### Share Instinct Packs
+Have a set of instincts that work well for a specific stack? Add them to `instinct-packs/`:
+
+```json
+[
+  {
+    "id": "your-instinct-id",
+    "trigger": "when this happens",
+    "body": "do this instead",
+    "confidence": 0.6,
+    "domain": "workflow"
+  }
+]
+```
+
+### Translate
+Add a translated README to `docs/` as `README.<lang-code>.md`.
+
+## Code Style
+
+- Zero runtime dependencies (Node.js built-ins only at runtime). CI fails if `package.json` gains one
+- TypeScript source lives in `src/` and compiled `.mjs` artifacts are committed in `bin/`, `hooks/`, `lib/`, and `test/`
+- Tests use `node:test` and `node:assert/strict`
+- Hooks run on every tool call, so keep them fast. `src/test/observe.test.mts` fails when one `bin/observe.mjs` call takes 500ms or more
+- MCP server must work without any npm packages
+
+## Architecture
+
+> **Source of truth: `src/`, `skills/`, `commands/` and the root `SKILL.md`.** Edit `src/bin/*.mts`, `src/hooks/*.mts`, `src/lib/*.mts` and `src/test/*.test.mts` for code. The committed `bin/*.mjs`, `hooks/*.mjs`, `lib/*.mjs`, `test/*.test.mjs` and everything under `plugins/` are `tsc` and generator output. `npm run build` rewrites them, so a direct edit disappears. Full edit-then-build workflow in [Editing the CLI / MCP server / linter](#editing-the-cli--mcp-server--linter) below.
+
+```
+SKILL.md                    → The core skill: the 7 Laws as text an agent reads
+skills/*.md                 → Source for the other bundled skills, one file per skill
+commands/*.md               → Source for the Claude Code slash commands
+src/bin/*.mts               → TypeScript source for the CLIs, the MCP server, the tool-call
+                              logger (observe.mts), the generators and the verify lints
+src/hooks/*.mts             → TypeScript source for the hook scripts
+src/lib/*.mts               → TypeScript source for runtime modules and shared plugin metadata
+src/test/*.mts              → TypeScript source for the test suite
+bin/*.mjs                   → Committed build output of src/bin/*.mts
+                              bin/observe.mjs appends one redacted row per tool call to the local log
+hooks/*.mjs                 → Committed build output of src/hooks/*.mts
+                              hooks/gateguard.mjs denies destructive commands and blind edits
+                              hooks/session.mjs prints saved lessons at session start
+lib/*.mjs                   → Committed build output of src/lib/*.mts
+test/*.test.mjs             → Committed build output of src/test/*.mts
+plugins/                    → Generated plugin bundle and manifests (deleted and rewritten by the build)
+hooks/observe.sh,
+hooks/session.sh            → Legacy bash scripts from older installs. No current install wires them:
+                              the plugin's hooks.json and the npm installer call the .mjs files
+```
+
+Which hook runs on which event, with its default and its switch, is the table under "What turns on, what it costs, how to turn it off" in [docs/discipline.md](docs/discipline.md#what-turns-on-what-it-costs-how-to-turn-it-off).
+
+The images under `assets/readme/`, which the README and the pages under `docs/` show, are drawn by `node bin/render-readme-assets.mjs --write` from real runs captured by `node bin/capture-readme-demos.mjs`, and the pillars image from the loop's own table in `src/lib/loop-stages.mts`. `node bin/check-agent-matrix.mjs --write` writes the agents map, the agent table and the loop table. A test fails when one drifts, and the release steps recapture them.
+
+The root `AGENTS.md` is `CLAUDE.md` with the file names swapped, and `src/test/rules-files-sync.test.mts` fails when they differ, so edit `CLAUDE.md` and regenerate `AGENTS.md` from it with three replacements in this order: `~/.claude/CLAUDE.md` becomes `~/.codex/AGENTS.md`, then every `CLAUDE.md` becomes `AGENTS.md`, then every `claude.md` becomes `agents.md`.
+
+### Editing the CLI / MCP server / linter
+
+**Do not edit `bin/*.mjs`, `hooks/*.mjs`, `lib/*.mjs`, `test/*.test.mjs`, or anything under `plugins/` directly.**
+They are generated. `npm run verify:generated` fails when committed build
+artifacts differ from what the source produces, and CI runs the same check.
+
+Workflow:
+
+```bash
+# 1. Edit the TypeScript source
+$EDITOR src/bin/install.mts
+
+# 2. Regenerate the committed artifacts
+npm run build
+
+# 3. Confirm the source and its generated files changed together
+git diff --stat     # expect src/bin/install.mts and bin/install.mjs, plus any bundle copy under plugins/
+```
+
+Reusable runtime modules live in `src/lib/*.mts` and compile to `lib/*.mjs`.
+The `lib/` directory is listed in `package.json` `files`, so they ship with the npm tarball.
+
+## Evolution — adding a new skill
+
+A skill is one Markdown file in [`skills/`](skills/). The build copies it into the plugin bundle, `npm run fix:counts` rewrites the skill counts the repository states, and the lints check that the counts and catalogues agree.
+
+### Quick path: add a skill
+
+Seven steps. Each ends in something you can check.
+
+**1. Write `skills/<your-skill>.md`.** Start with this frontmatter, then write the body as instructions to the agent.
+
+```yaml
+---
+name: <your-skill>
+tier: "2"
+description: "<What the skill has the agent do>. Use when <the situation that should load it>. Not for <the nearby case it should stay out of>. Guidance for Law N (<law name>)."
+---
+```
+
+Done when the file exists and the three keys are filled in. The rules for each key are under [Frontmatter rules](#frontmatter-rules).
+
+**2. Build.**
+
+```bash
+npm run build
+```
+
+Done when `plugins/continuous-improvement/skills/<your-skill>/SKILL.md` exists and matches your source file.
+
+**3. Add the four rows.** A row carries a sentence about the skill, so a person writes it. Add your skill to the two tables in [docs/skills.md](docs/skills.md) (the short one by tier and the full one), the tier table in [skills/README.md](skills/README.md) and the [Law Coverage Matrix](#law-coverage-matrix) below. Copy the row of a skill in the same tier and change its cells. Done when a search for your skill name finds it in all four tables. If you miss one, the next step names the table.
+
+**4. Fix the counts, then run the lints.**
+
+```bash
+npm run fix:counts
+npm run verify:all
+```
+
+The repository states its skill count in several files. `npm run fix:counts` rewrites each of those numbers to the count on disk, prints one `fixed <file>` line per change, and runs the build again so the generated manifests carry the new number. You do not edit a count by hand. [What `npm run fix:counts` rewrites](#what-npm-run-fixcounts-rewrites) lists the strings.
+
+`fix:counts` exits 1 in two cases, and its output says which. A table has no row for your skill: the line names the file and the table, and you write the row (step 3). Or it cannot tell which number in a file is the count, because the phrase is missing from the file or the file states two different old values: the line names the file and the exact string it expects, and you write that string into the file by hand. Then run the command again. Done when `npm run verify:all` prints `OK` on every line and ends with a clean typecheck.
+
+**5. Add routing cases.** Write `evals/cases/<your-skill>.json` with at least 3 positive and 2 negative prompts; `npm test` fails without it. A positive prompt is something a user would type that should load your skill. A negative prompt sounds close but belongs to another bundled skill, which you name as its `owner`. Write them in a user's words before you look at the scores, and do not copy phrases from your description. [evals/README.md](evals/README.md) has the file format.
+
+```bash
+npm run eval:routing
+node bin/eval-routing.mjs --skill <your-skill>
+```
+
+The second command shows every prompt with its rank, its score and the top three skills. When a realistic prompt does not reach your skill, change the description, not the prompt. Done when `npm run eval:routing` ends with `OK routing`.
+
+**6. Run the tests.**
+
+```bash
+npm test
+```
+
+Some tests assert on doc text. A failure names the file and the string it expected. Done when the summary reports `fail 0`.
+
+**7. Commit one concern.** Stage by explicit path: your `skills/<your-skill>.md`, your `evals/cases/<your-skill>.json`, the files the build wrote (the new directory under `plugins/continuous-improvement/skills/`, the bundled `plugins/continuous-improvement/skills/README.md`, the manifests under `.claude-plugin/` and `plugins/`, both copies of `lib/plugin-metadata.mjs`, `docs/skill-catalog.html`), the files you edited in step 3 and the files `fix:counts` named in step 4. `git diff --stat` lists the changed files. Then commit:
+
+```bash
+git commit -m "feat(skills): add <your-skill>, guidance for Law N"
+```
+
+Done when `npm run verify:generated` exits 0 and `git status --short` lists no file from this change.
+
+A slash command is optional. If you also add `commands/<your-skill>.md`, write its line into the "Slash commands" list of [docs/commands.md](docs/commands.md) by hand: `verify:command-count` fails and names the command until the line is there. `npm run fix:counts` sets both `All N` counts in that section, and the command count in the sentences of [docs/skills.md](docs/skills.md), [docs/using-this-plugin.md](docs/using-this-plugin.md), [docs/claude-code.md](docs/claude-code.md) and `docs/landing/index.html`.
+
+### Frontmatter rules
+
+- **`name`**: the file name without `.md`.
+- **`tier`**: one of `core`, `featured`, `"1"`, `"2"`, `companion`. `core` is the root `SKILL.md` and `featured` is `proceed-with-the-recommendation`; a new skill takes `"1"`, `"2"` or `companion`. The tier is a catalogue label. It decides which section of the generated `plugins/continuous-improvement/skills/README.md` and `docs/skill-catalog.html` lists the skill, and which number in the tier breakdown it adds to. It does not change what is installed or loaded: every skill ships in the plugin bundle.
+- **`description`**: the only text an agent sees when it decides whether to load the skill. Lead with what the skill has the agent do, then say when to use it, then what it is not for.
+- **Law tag**: the description must contain a Law tag somewhere. `verify:skill-law-tag` accepts `Law 1` to `Law 7`, `all 7 Laws` or `Law activator`, in any position and any letter case. Phrase it as what the skill is: `Guidance for Law 4 (Verify Before Reporting)`.
+- **Do not write "Enforces" for a prose skill.** A skill enforces nothing. Use "enforces", "blocks", "denies" or "prevents" only for something a file under `hooks/` does, and name that file in the same sentence. Some existing descriptions still open with "Enforces Law N"; do not copy them.
+- **Body**: write steps the agent can check, and say what "done" looks like for each. When the body names another skill, say in a few words what to do if that skill is not installed, because a skill can be installed on its own.
+
+### What the build does for you automatically
+
+- **Mirrors source → bundle** (`bin/generate-plugin-manifests.mjs`): copies `skills/<name>.md` to `plugins/continuous-improvement/skills/<name>/SKILL.md`
+- **Regenerates plugin manifests** from `package.json` and `src/lib/plugin-metadata.mts`
+- **Re-renders** [`plugins/continuous-improvement/skills/README.md`](plugins/continuous-improvement/skills/README.md) and `docs/skill-catalog.html` from each skill's frontmatter (do not edit either by hand)
+
+### What `npm run fix:counts` rewrites
+
+It runs the `--write` mode of the four lints that pin a count, with the build before the last of them. Each lint derives its number from the files on disk and rewrites only the strings below. It finds a string by the words around the number, never by the number alone, and it changes the digits (and the ordinal suffix) and nothing else on the line.
+
+- **`N bundled skills`** in `package.json`, `llms.txt`, `.cloudplugin/marketplace.json` and `src/lib/plugin-metadata.mts` (the build writes the plugin manifests from that file), and the "Bundled skills" cell in `docs/landing/index.html`.
+- **`N skills`** in `README.md`, `docs/skills.md`, `docs/skill-use-cases.md` and this file.
+- **`N-skill catalog`** in `docs/skills.md` and `docs/using-this-plugin.md`.
+- **The tier breakdown** (`1 core + 1 featured + A tier-1 + B tier-2 + C always-bundled`) in `README.md`, `docs/skills.md` and `docs/skill-use-cases.md`.
+- **The ordinal of the next skill** (as in "Adding a Nth skill") in `README.md` and `docs/skills.md`.
+- **`All N commands`** and **`All N ship`** in the "Slash commands" section of `docs/commands.md`.
+- **`N skills and M slash commands`** in `docs/skills.md` and `docs/using-this-plugin.md`.
+- **`| Skills / commands | N / M |`**, **`adds J names to the listing`** and **`N skills and M commands, S of which share a name`** in `docs/claude-code.md`.
+- **`N skills, M commands, A agents`** and **`listing:</b> J names`** in `docs/landing/index.html`.
+
+On a tree whose counts are right it changes no file. When the phrase is missing from a file, or the file states two different old values for it, the command leaves that file alone and exits 1 with the same line the lint prints: the file and the string it expects. Write the string in and run the command again. `N skills` and the ordinal are common words, so they are rewritten only where N is the old total that a tier breakdown or a catalog title states, and never inside an HTML tag. A sentence about some other number of skills is left as it is, and so is the alt text of the README's dry-run picture, which describes a capture.
+
+`fix:counts` is not a lint and is not part of `verify:all`.
+
+### What the lints check on a skill change
+
+`npm run verify:all` (20 invariants + typecheck) is the single gate. The chain is the `verify:all` script in [`package.json`](package.json). These are the lints a skill change usually meets:
+
+| Lint | Fails when |
+|------|------------|
+| `verify:skill-mirror` | `skills/<name>.md` and `plugins/continuous-improvement/skills/<name>/SKILL.md` differ, or one is missing |
+| `verify:skill-tiers` | a skill has a missing or unrecognized `tier:` value |
+| `verify:skill-law-tag` | a skill's description contains no Law tag (the core skill is exempt) |
+| `verify:skill-count` | the manifests, `package.json`, `llms.txt` or the landing page state a different "N bundled skills" than the bundle holds |
+| `verify:skill-count-prose` | `README.md`, `docs/skills.md`, `docs/skill-use-cases.md`, `CONTRIBUTING.md` or `docs/using-this-plugin.md` states a stale total, tier breakdown or next-skill ordinal. Its second command, `bin/check-skill-rows.mjs`, fails when a skill has no row in one of the four hand-written tables, when a table keeps a row for a skill that is gone, or when one of seven count sentences in `docs/skills.md`, `docs/using-this-plugin.md`, `docs/claude-code.md` and `docs/landing/index.html` states another number |
+| `verify:docs-substrings` | a doc lost a substring that a test asserts on |
+| `verify:doc-runtime-claims` | a line in `README.md`, `QUICKSTART.md` or `skills/*.md` says "PreToolUse hook", "physically block" or "runtime gate" with no `hooks/<name>.mjs` reference within five lines |
+| `verify:scripts-citation-drift` | a skill cites `scripts/<file>` and the inventory in `scripts/README.md` does not list that skill, or the reverse |
+| `verify:routing-targets` | `proceed-with-the-recommendation` names a routing target that is neither bundled nor declared in `optional-companions.json` |
+| `verify:everything-mirror` | a non-skill file in `plugins/continuous-improvement/` differs from its root-level source |
+
+`verify:generated` is separate from the chain: it runs the build and fails when the output differs from what is committed.
+
+### When a new skill belongs in this plugin
+
+A skill fits when it gives the agent guidance for at least one of the 7 Laws, or routes to skills that do. The Law-tag lint only checks that the description names a Law; whether the skill belongs is a review call. If it sits outside the laws (a domain skill such as SQL optimization, or your team's own procedure), keep it in your own repository: [A skill of your own](docs/skills.md#a-skill-of-your-own-in-your-teams-repository) says where it lives, why an update never touches it, and how to check that it loads.
+
+### What is *not* automated (the honest limits)
+
+- No test in CI checks that a skill changes what an agent does. The lints check that the files, counts and catalogues agree with each other. Five skills have a with/without eval, run by hand: `be-ambitious`, `ship`, `tdd-workflow`, `gateguard` and `audit`. Four grade an opening plan or a written next step and one grades a written review. Three show a difference on their primary and two show none ([the table in evals/README.md](evals/README.md#behavioural-evals)). No eval runs the work itself, and no eval runs in CI: `npm test` only checks that the published numbers are the ones in the results files.
+- The routing eval (`npm run eval:routing`, and the same checks in `npm test`) ranks the prompts in `evals/cases/` against every skill's name and description by word overlap. It shows that a description shares vocabulary with the requests it should answer, and that a nearby skill's description does not outrank it. It runs no model, so it does not show that an agent would pick the skill, and it says nothing about what the skill does once loaded. The with-and-without comparisons are the five folders beside `evals/cases/`, run by hand. [evals/README.md](evals/README.md) covers both kinds.
+- The [Law Coverage Matrix](#law-coverage-matrix) below is hand-written. `verify:all` fails when a skill is named in no row. It does not check that the row is the right one, and it does not read the commands or the last column.
+- The skill tables in [docs/skills.md](docs/skills.md) and [skills/README.md](skills/README.md) are hand-written, one row per skill. `verify:all` fails when a skill has no row or a row has no skill. It does not read what a row says. The count beside them (docs/skills.md says "22 skills") is set by `npm run fix:counts`.
+- A command's line in the "Slash commands" list of [docs/commands.md](docs/commands.md) is written by hand, because it carries a description. `verify:command-count` names a command that has no line.
+- Three docs say "10 commands" for what the npm installer copies (`COMMAND_FILES` in `src/bin/install.mts`). It is a different number from the count of slash commands, and no lint reads it.
+- The README's dry-run picture and its alt text state the skill count as it was when the picture was captured. The release steps recapture it.
+- Moving a skill between tiers is a manual edit to the frontmatter `tier:` field, and the maintainer makes that call. Run `npm run build` and `npm run fix:counts` afterwards: the tier breakdown changes.
+
+## Testing
+
+### Prerequisites
+
+- Node.js 18, 20, or 22
+- **bash**, for the suites that run shell scripts: the legacy `hooks/observe.sh` script and the `scripts/*.sh` helpers. On Windows, install Git Bash or WSL and make sure `bash` is on `PATH`. Those suites skip with a message when bash is not available.
+
+### Setup pre-commit hook (recommended)
+
+Block accidental staging of paths that were already cleaned up from the repo
+(see `.gitignore` for the canonical list; the hook currently blocks `.tmp-stop-e2e/` and
+`nanobanana-output/`):
+
+```bash
+# From the repo root, on a Unix-like shell:
+ln -sf "$(pwd)/bin/pre-commit-block-strays.sh" .git/hooks/pre-commit
+
+# On Windows without symlink permissions, copy instead:
+cp bin/pre-commit-block-strays.sh .git/hooks/pre-commit
+chmod +x .git/hooks/pre-commit
+```
+
+`.gitignore` is silent if you bypass it with `git add -f`. This git hook prints the
+offending path and refuses the commit. Update the
+`BLOCKED_PATTERNS` list in [`bin/pre-commit-block-strays.sh`](bin/pre-commit-block-strays.sh)
+when you remove a new transient/output directory.
+
+### Commands
+
+```bash
+npm run build                       # Regenerate bin/*.mjs, hooks/*.mjs, lib/*.mjs, test/*.test.mjs, plugins/
+npm test                            # Build + run all tests
+node --test test/hook.test.mjs      # Run a single test file
+npm run verify:generated            # Confirm source and generated artifacts are in sync
+npm run verify:all                  # The single contributor gate (20 invariants + typecheck)
+npm run fix:counts                  # Rewrite the skill and command counts the lints pin, then build
+npm run eval:routing                # Rank the prompts in evals/cases/ against every skill description
+```
+
+Tests must:
+- Use temp directories (never touch real `~/.claude/`)
+- Clean up after themselves
+
+## Law Coverage Matrix
+
+Every bundled skill and command is guidance for at least one of the 7 Laws. Guidance is text the agent reads, and nothing checks that the agent followed it. The last column is the code: what a hook does for that Law, and whether it is on by default. Where it says "None", the Law is a written rule and no code backs it.
+
+The user-facing version of this table is the loop table in the [README](README.md), rendered from `src/lib/loop-stages.mts`. If the two disagree, that file is right and this table needs the fix.
+
+| Law | Guidance the agent reads (skills, `/commands`) | Code that runs |
+|-----|------------------------------------------------|----------------|
+| **Law 1, Research Before Executing** | `gateguard` (describes the hook), `recall`, `reconcile`, `grill-me`, `grill-with-docs`, `roast`, `ship` | `hooks/gateguard.mjs` denies an edit of an existing file the session has not read. On by default; `CI_GATEGUARD_FILE_GATE=off` turns it off |
+| **Law 2, Plan Is Sacred** | `be-ambitious`, `intent-driven-development`, `wild-risa-balance`, `goal-monitor`, `/planning-with-files`, `/goal-check` | `hooks/goal-drift-stop.mjs` scores recent calls against the `## Goal` in `task_plan.md` and writes a debug-log line. It sends a drifted wrap-up back only with `CI_GOAL_DRIFT_GATE=block`, shown to work on Claude Code only. No hook requires a plan |
+| **Law 3, One Thing at a Time** | `tdd-workflow`, `ship` | None checks "one thing at a time". `hooks/gateguard.mjs` denies destructive commands on every call. `hooks/hook-pack.mjs` denies a push to a protected branch and a commit staging more than 15 files, only with `CI_HOOKPACK_GATE=block` |
+| **Law 4, Verify Before Reporting** | `verification-loop`, `tdd-workflow`, `ship`, `deploy-receipt`, `audit`, `simplicity-review` | `hooks/typecheck-stop.mjs` holds a turn open on a failing typecheck, only with `CI_TYPECHECK_GATE=block` and only for TypeScript. No hook runs tests, lint or a build |
+| **Law 5, Reflect After Every Session** | `handoff`, `/continuous-improvement`, `/seven-laws`, `/dashboard` | None |
+| **Law 6, Iterate Means One Thing** | The Law 6 section of the core skill, [SKILL.md](SKILL.md). No other skill carries a Law 6 tag since `ralph` was retired | None |
+| **Law 7, Learn From Every Session** | `skill-distillation`, `grill-with-docs`, `/distill`, `/harvest`, `/continuous-improvement` | `bin/observe.mjs` logs each tool call that runs. `hooks/session.mjs` prints up to 10 saved lessons at session start. Neither can refuse a call, and nothing saves or applies a lesson for you |
+| **All 7** | `proceed-with-the-recommendation` (orchestrator), `model-forward` (stance) | None |
+| **Activator (routes to Law-aligned skills)** | `superpowers` | `hooks/companion-preference.mjs` logs a `Skill` call that names one of four skills, two of which (`context-budget` and `ralph`) this plugin does not ship. It denies only when the settings key `continuous_improvement.companion_preference` is `strict-companions` |
+
+The lint `verify:skill-law-tag` (run by `verify:all`) fails any skill whose `description:` carries no Law tag, so every skill can be placed in a row, and `bin/check-skill-rows.mjs` fails a skill that no row names. Neither checks that the row is right, and neither checks the last column.
+
+## Release
+
+Releases are **tag-triggered**. [docs/RELEASING.md](docs/RELEASING.md) is the authoritative guide — what follows is the short version. Do **not** run `npm publish`, `gh release create`, or the float-tag force-push by hand: the [`release.yml`](.github/workflows/release.yml) workflow owns all three, and a local `npm publish` cannot authenticate under OIDC trusted publishing (there is no `NPM_TOKEN`).
+
+### Release checklist
+
+1. On a release branch, bump the version with `npm version X.Y.Z --no-git-tag-version`, then `npm run build`. `src/lib/plugin-metadata.mts` derives `VERSION` from `package.json`, so the build propagates the bump into all 5 generated manifests — you never hand-edit a manifest version.
+2. Add the new section to `CHANGELOG.md`.
+3. Run `npm run verify:all` and `npm test`.
+4. Stage the changed files by explicit name, commit `chore(release): cut vX.Y.Z`, open a PR, squash-merge to `main`.
+5. Tag the merge commit and push: `git switch main && git pull --ff-only origin main && git tag vX.Y.Z && git push origin vX.Y.Z`.
+
+On the tag push, `release.yml` builds, checks that the generated artifacts are committed, runs `verify:all`, requires the CI run on the tagged commit to have passed (that run holds the test suite), asserts the tag equals the `package.json` version, publishes to npm via OIDC trusted publishing (`npm publish --provenance`, no token), creates the GitHub Release with generated notes, and retargets the float tag.
+
+### Float-tag policy (`v3`, `v4`, ...)
+
+The `v3` lightweight tag is a floating major-version pointer for GitHub Action consumers (`naimkatiman/continuous-improvement@v3`). The release workflow retargets it to the latest `v3.x.y` automatically on every release — there is no manual force-push step. Consumers using `@v3.6.0` are unaffected; only `@v3` consumers see new code on their next `actions/checkout`. If you cut a new major version (e.g. `v4.0.0`), the float tag tracks the *current* major, never the *latest* across majors, preserving the SemVer guarantee that `@v3` stays breaking-change-safe for as long as the v3 line is supported.
+
+## License
+
+By contributing, you agree that your contributions will be licensed under the MIT License.
