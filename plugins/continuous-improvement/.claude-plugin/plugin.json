@@ -1,0 +1,30 @@
+{
+  "name": "continuous-improvement",
+  "version": "3.32.2",
+  "description": "Ambition and drive for coding agents: the be-ambitious skill sets the goal. A seven-step loop guides the work. Choose at meaningful decisions by default or steer at milestones. Hooks refuse destructive commands. Opt in to checks for protected branches, guardrails and typecheck. A searchable log records tool calls. Session hooks load lessons. Ships 22 bundled skills and an MCP server.",
+  "author": {
+    "name": "naimkatiman",
+    "url": "https://github.com/naimkatiman"
+  },
+  "homepage": "https://github.com/naimkatiman/continuous-improvement#readme",
+  "repository": "https://github.com/naimkatiman/continuous-improvement",
+  "license": "MIT",
+  "keywords": [
+    "coding-agents",
+    "ambition",
+    "drive",
+    "be-ambitious",
+    "ai-discipline",
+    "claude-code",
+    "claude-code-skill",
+    "ai-agent",
+    "agent-skill",
+    "mulahazah",
+    "instinct",
+    "hooks",
+    "mcp",
+    "mcp-server",
+    "github-action",
+    "transcript-linter"
+  ]
+}
